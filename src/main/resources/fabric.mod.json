@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "mist",
+  "version": "${version}",
+  "name": "Mist",
+  "description": "A production-focused Minecraft pathfinding client mod.",
+  "authors": [
+    "jones"
+  ],
+  "license": "All-Rights-Reserved",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.mist.client.MistClientMod"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "minecraft": "~${minecraft_version}",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
