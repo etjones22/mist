@@ -42,4 +42,7 @@ Use the Gradle wrapper once generated:
 ?path stop
 ?cancel
 ?resume
+?mine <block_id>
+?mine status
+?mine stop
 ```

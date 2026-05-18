@@ -4,9 +4,11 @@ import com.mist.MistMetadata;
 import com.mist.client.command.ClientCommandDispatcher;
 import com.mist.client.command.ClientCommandRegistry;
 import com.mist.client.command.impl.CancelCommand;
+import com.mist.client.command.impl.MineCommand;
 import com.mist.client.command.impl.PathCommand;
 import com.mist.client.command.impl.ResumeCommand;
 import com.mist.client.command.impl.TestCommand;
+import com.mist.client.mining.MiningManager;
 import com.mist.client.pathing.PathingManager;
 import com.mist.client.pathing.visual.PathRenderBridge;
 import com.mist.client.ui.PathingHud;
@@ -22,6 +24,7 @@ public final class MistClientMod implements ClientModInitializer {
     public static final Logger LOGGER = LoggerFactory.getLogger(MistMetadata.MOD_NAME);
 
     private final PathingManager pathingManager = new PathingManager();
+    private final MiningManager miningManager = new MiningManager(pathingManager);
     private final ClientCommandRegistry commandRegistry = new ClientCommandRegistry();
     private final ClientCommandDispatcher commandDispatcher = new ClientCommandDispatcher(commandRegistry);
 
@@ -31,6 +34,7 @@ public final class MistClientMod implements ClientModInitializer {
         registerCommands();
         ClientSendMessageEvents.ALLOW_CHAT.register(commandDispatcher::allowChatMessage);
         ClientTickEvents.START_CLIENT_TICK.register(pathingManager::tick);
+        ClientTickEvents.START_CLIENT_TICK.register(miningManager::tick);
         HudElementRegistry.addFirst(Identifier.of(MistMetadata.MOD_ID, "pathing_hud"), new PathingHud(pathingManager));
 
         LOGGER.info("{} {} initialized for Minecraft {}",
@@ -44,5 +48,6 @@ public final class MistClientMod implements ClientModInitializer {
         commandRegistry.register(new PathCommand(pathingManager));
         commandRegistry.register(new CancelCommand(pathingManager));
         commandRegistry.register(new ResumeCommand(pathingManager));
+        commandRegistry.register(new MineCommand(miningManager));
     }
 }
