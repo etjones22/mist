@@ -1,10 +1,17 @@
 package com.mist.client.pathing.movement;
 
 import com.mist.client.pathing.PathingManager.MovementStepResult;
+import com.mist.client.pathing.finder.Walkability;
+import net.minecraft.block.BlockState;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.world.ClientWorld;
+import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.hit.BlockHitResult;
 
 import java.util.List;
 
@@ -16,10 +23,13 @@ public final class PathMovementController {
     private static final float MOVE_MAX_YAW_ERROR = 34.0F;
     private static final float SPRINT_MAX_YAW_ERROR = 18.0F;
     private static final int STUCK_JUMP_TICKS = 28;
+    private static final int INTERACTION_COOLDOWN_TICKS = 12;
 
+    private final Walkability walkability = new Walkability();
     private double lastX;
     private double lastZ;
     private int lowProgressTicks;
+    private int interactionCooldown;
 
     public MovementStepResult moveToward(MinecraftClient client, List<BlockPos> waypoints, int currentWaypointIndex) {
         ClientPlayerEntity player = client.player;
@@ -29,6 +39,9 @@ public final class PathMovementController {
         }
 
         BlockPos currentWaypoint = waypoints.get(currentWaypointIndex);
+        tickInteractionCooldown();
+        openUpcomingPassage(client, currentWaypoint);
+
         double currentDx = currentWaypoint.getX() + 0.5D - player.getX();
         double currentDz = currentWaypoint.getZ() + 0.5D - player.getZ();
         double currentHorizontalDistance = Math.sqrt(currentDx * currentDx + currentDz * currentDz);
@@ -47,7 +60,7 @@ public final class PathMovementController {
 
         float yawError = rotateSmoothly(player, dx, dz);
         boolean shouldMoveForward = yawError < MOVE_MAX_YAW_ERROR;
-        boolean shouldSprint = shouldSprint(horizontalDistance, yawError);
+        boolean shouldSprint = shouldSprint(player, horizontalDistance, yawError);
 
         client.options.forwardKey.setPressed(shouldMoveForward);
         client.options.sprintKey.setPressed(shouldMoveForward && shouldSprint);
@@ -88,6 +101,7 @@ public final class PathMovementController {
         lastX = 0.0D;
         lastZ = 0.0D;
         lowProgressTicks = 0;
+        interactionCooldown = 0;
     }
 
     public void resetStuckTracker(ClientPlayerEntity player) {
@@ -101,7 +115,52 @@ public final class PathMovementController {
     }
 
     private boolean shouldJump(ClientPlayerEntity player, double targetY) {
+        if (player.isTouchingWater()) {
+            return targetY >= player.getY() - 0.25D;
+        }
+
+        if (player.isClimbing()) {
+            return targetY > player.getY() + 0.15D;
+        }
+
         return player.isOnGround() && targetY > player.getY() + 0.35D;
+    }
+
+    private void tickInteractionCooldown() {
+        if (interactionCooldown > 0) {
+            interactionCooldown--;
+        }
+    }
+
+    private void openUpcomingPassage(MinecraftClient client, BlockPos waypoint) {
+        if (interactionCooldown > 0 || client.world == null || client.player == null || client.interactionManager == null) {
+            return;
+        }
+
+        BlockPos openablePos = findOpenable(client.world, waypoint);
+        if (openablePos == null || client.player.squaredDistanceTo(openablePos.getX() + 0.5D, openablePos.getY() + 0.5D, openablePos.getZ() + 0.5D) > 9.0D) {
+            return;
+        }
+
+        Vec3d hitPos = Vec3d.ofCenter(openablePos);
+        BlockHitResult hitResult = new BlockHitResult(hitPos, Direction.UP, openablePos, false);
+        client.interactionManager.interactBlock(client.player, Hand.MAIN_HAND, hitResult);
+        client.player.swingHand(Hand.MAIN_HAND);
+        interactionCooldown = INTERACTION_COOLDOWN_TICKS;
+    }
+
+    private BlockPos findOpenable(ClientWorld world, BlockPos waypoint) {
+        BlockState footState = world.getBlockState(waypoint);
+        if (walkability.isDoorOrGate(footState) && !walkability.isOpenDoorLike(footState)) {
+            return waypoint;
+        }
+
+        BlockState headState = world.getBlockState(waypoint.up());
+        if (walkability.isDoorOrGate(headState) && !walkability.isOpenDoorLike(headState)) {
+            return waypoint.up();
+        }
+
+        return null;
     }
 
     private BlockPos selectLookaheadWaypoint(List<BlockPos> waypoints, int currentWaypointIndex) {
@@ -141,7 +200,11 @@ public final class PathMovementController {
         return Math.abs(yawDelta);
     }
 
-    private boolean shouldSprint(double horizontalDistance, float yawError) {
+    private boolean shouldSprint(ClientPlayerEntity player, double horizontalDistance, float yawError) {
+        if (player.isTouchingWater() || player.isClimbing()) {
+            return false;
+        }
+
         return horizontalDistance > SPRINT_MIN_DISTANCE && yawError < SPRINT_MAX_YAW_ERROR;
     }
 

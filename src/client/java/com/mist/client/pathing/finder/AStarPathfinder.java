@@ -10,12 +10,15 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.PriorityQueue;
+import java.util.LinkedHashSet;
 import java.util.Set;
 
 public final class AStarPathfinder {
     private static final int MAX_VISITED_NODES = 12_000;
     private static final int MAX_START_DISTANCE = 192;
+    private static final int MAX_SAFE_DROP = 3;
     private static final Direction[] CARDINAL_DIRECTIONS = {
             Direction.NORTH,
             Direction.SOUTH,
@@ -64,7 +67,7 @@ public final class AStarPathfinder {
                     continue;
                 }
 
-                double newCost = bestCost.get(current.position()) + moveCost(current.position(), neighbor);
+                double newCost = bestCost.get(current.position()) + moveCost(world, current.position(), neighbor);
                 if (newCost >= bestCost.getOrDefault(neighbor, Double.MAX_VALUE)) {
                     continue;
                 }
@@ -126,20 +129,40 @@ public final class AStarPathfinder {
     }
 
     private List<BlockPos> neighbors(ClientWorld world, BlockPos current) {
-        List<BlockPos> neighbors = new ArrayList<>(8);
+        Set<BlockPos> neighbors = new LinkedHashSet<>();
         for (Direction direction : CARDINAL_DIRECTIONS) {
             BlockPos flat = current.offset(direction);
             addIfWalkable(world, neighbors, flat);
             addIfWalkable(world, neighbors, flat.up());
-            addIfWalkable(world, neighbors, flat.down());
+            addSafeDropNeighbors(world, neighbors, flat);
         }
 
-        return neighbors;
+        if (walkability.isClimbable(world, current) || walkability.isClimbable(world, current.up())) {
+            addIfWalkable(world, neighbors, current.up());
+            addIfWalkable(world, neighbors, current.down());
+        }
+
+        if (walkability.isWater(world, current)) {
+            addIfWalkable(world, neighbors, current.up());
+            addIfWalkable(world, neighbors, current.down());
+        }
+
+        return new ArrayList<>(neighbors);
     }
 
-    private void addIfWalkable(ClientWorld world, List<BlockPos> neighbors, BlockPos candidate) {
+    private void addIfWalkable(ClientWorld world, Set<BlockPos> neighbors, BlockPos candidate) {
         if (walkability.isWalkable(world, candidate)) {
             neighbors.add(candidate);
+        }
+    }
+
+    private void addSafeDropNeighbors(ClientWorld world, Set<BlockPos> neighbors, BlockPos flat) {
+        for (int drop = 1; drop <= MAX_SAFE_DROP; drop++) {
+            BlockPos candidate = flat.down(drop);
+            if (walkability.isWalkable(world, candidate)) {
+                neighbors.add(candidate);
+                return;
+            }
         }
     }
 
@@ -156,9 +179,11 @@ public final class AStarPathfinder {
         return path.reversed();
     }
 
-    private double moveCost(BlockPos from, BlockPos to) {
+    private double moveCost(ClientWorld world, BlockPos from, BlockPos to) {
         int yDelta = Math.abs(to.getY() - from.getY());
-        return 1.0D + (yDelta * 0.65D);
+        double terrainCost = walkability.terrainAt(world, to).map(PathTerrain::cost).orElse(12.0D);
+        double verticalCost = to.getY() > from.getY() ? 1.25D : yDelta * 0.4D;
+        return terrainCost + verticalCost;
     }
 
     private double heuristic(BlockPos position, BlockPos target) {

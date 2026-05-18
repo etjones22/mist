@@ -8,6 +8,7 @@ Mist is a Fabric client mod intended to grow into a production-grade Minecraft p
 - Clear package boundaries for commands, pathing, configuration, and utilities.
 - `?test` client command that prints mod details in chat without sending the message to the server.
 - `?path x y z` client command that plans a walkable path, follows it, renders a particle route, and shows a live HUD.
+- Terrain-aware path costs for stairs, slabs, openable passages, water, climbables, and safe drops.
 
 ## Structure
 
