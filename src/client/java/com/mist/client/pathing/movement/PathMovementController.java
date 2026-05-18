@@ -6,6 +6,8 @@ import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 
+import java.util.List;
+
 public final class PathMovementController {
     private static final double WAYPOINT_REACH_DISTANCE = 0.45D;
     private static final int STUCK_JUMP_TICKS = 28;
@@ -14,13 +16,14 @@ public final class PathMovementController {
     private double lastZ;
     private int lowProgressTicks;
 
-    public MovementStepResult moveToward(MinecraftClient client, BlockPos waypoint) {
+    public MovementStepResult moveToward(MinecraftClient client, List<BlockPos> waypoints, int currentWaypointIndex) {
         ClientPlayerEntity player = client.player;
         if (player == null) {
             release(client);
             return MovementStepResult.MOVING;
         }
 
+        BlockPos waypoint = waypoints.get(currentWaypointIndex);
         double targetX = waypoint.getX() + 0.5D;
         double targetY = waypoint.getY();
         double targetZ = waypoint.getZ() + 0.5D;

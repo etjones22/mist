@@ -73,7 +73,7 @@ public final class PathingManager {
             return;
         }
 
-        MovementStepResult stepResult = movementController.moveToward(client, waypoints.get(currentWaypointIndex));
+        MovementStepResult stepResult = movementController.moveToward(client, waypoints, currentWaypointIndex);
         if (stepResult == MovementStepResult.REACHED_WAYPOINT) {
             currentWaypointIndex++;
             blocksTraversed++;
