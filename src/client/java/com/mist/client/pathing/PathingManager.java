@@ -4,6 +4,7 @@ import com.mist.client.pathing.api.PathTarget;
 import com.mist.client.pathing.finder.AStarPathfinder;
 import com.mist.client.pathing.finder.PathPlan;
 import com.mist.client.pathing.finder.PathResult;
+import com.mist.client.pathing.finder.Walkability;
 import com.mist.client.pathing.movement.PathMovementController;
 import com.mist.client.pathing.visual.PathParticleRenderer;
 import net.minecraft.client.MinecraftClient;
@@ -14,7 +15,16 @@ import java.util.List;
 import java.util.Optional;
 
 public final class PathingManager {
+    private static final int WAYPOINT_SYNC_LOOKAHEAD = 10;
+    private static final double WAYPOINT_SYNC_DISTANCE_SQUARED = 1.55D * 1.55D;
+    private static final double OFF_ROUTE_DISTANCE_SQUARED = 5.5D * 5.5D;
+    private static final int BLOCKED_CHECK_LOOKAHEAD = 3;
+    private static final int STUCK_REPLAN_TICKS = 90;
+    private static final int REPLAN_COOLDOWN_TICKS = 35;
+    private static final int MAX_REPLANS = 12;
+
     private final AStarPathfinder pathfinder = new AStarPathfinder();
+    private final Walkability walkability = new Walkability();
     private final PathMovementController movementController = new PathMovementController();
     private final PathParticleRenderer particleRenderer = new PathParticleRenderer();
 
@@ -24,6 +34,8 @@ public final class PathingManager {
     private int currentWaypointIndex;
     private int blocksTraversed;
     private int ticksActive;
+    private int replanCount;
+    private int lastReplanTick = -REPLAN_COOLDOWN_TICKS;
     private String lastMessage = "Idle";
 
     public PathingState state() {
@@ -48,6 +60,8 @@ public final class PathingManager {
         this.currentWaypointIndex = Math.min(1, activePlan.waypoints().size());
         this.blocksTraversed = 0;
         this.ticksActive = 0;
+        this.replanCount = 0;
+        this.lastReplanTick = -REPLAN_COOLDOWN_TICKS;
         this.state = PathingState.FOLLOWING;
         this.lastMessage = "Following path to " + target.asShortString();
         movementController.reset();
@@ -73,6 +87,18 @@ public final class PathingManager {
             return;
         }
 
+        syncWaypointToPlayer(player, waypoints);
+        if (currentWaypointIndex >= waypoints.size()) {
+            complete(client);
+            return;
+        }
+
+        ReplanReason replanReason = findReplanReason(client, player, waypoints);
+        if (replanReason != ReplanReason.NONE && tryReplan(client, replanReason)) {
+            particleRenderer.render(client.world, activePlan.waypoints(), currentWaypointIndex, ticksActive);
+            return;
+        }
+
         MovementStepResult stepResult = movementController.moveToward(client, waypoints, currentWaypointIndex);
         if (stepResult == MovementStepResult.REACHED_WAYPOINT) {
             currentWaypointIndex++;
@@ -95,7 +121,41 @@ public final class PathingManager {
         currentWaypointIndex = 0;
         blocksTraversed = 0;
         ticksActive = 0;
+        replanCount = 0;
+        lastReplanTick = -REPLAN_COOLDOWN_TICKS;
         lastMessage = "Stopped";
+    }
+
+    public void cancel(MinecraftClient client) {
+        movementController.release(client);
+        activePlan = null;
+        currentWaypointIndex = 0;
+        blocksTraversed = 0;
+        ticksActive = 0;
+        lastReplanTick = -REPLAN_COOLDOWN_TICKS;
+
+        if (target == null) {
+            state = PathingState.IDLE;
+            lastMessage = "No active path to cancel.";
+            return;
+        }
+
+        state = PathingState.PAUSED;
+        lastMessage = "Path cancelled. Use ?resume to continue to " + target.asShortString() + ".";
+    }
+
+    public PathResult resume(MinecraftClient client) {
+        if (target == null) {
+            return PathResult.failed("No cancelled path target to resume.");
+        }
+
+        PathTarget resumeTarget = target;
+        PathResult result = startPathing(client, resumeTarget);
+        if (result.success()) {
+            lastMessage = "Resumed path to " + resumeTarget.asShortString() + ".";
+        }
+
+        return result;
     }
 
     public boolean isActive() {
@@ -134,6 +194,10 @@ public final class PathingManager {
         return ticksActive;
     }
 
+    public int replanCount() {
+        return replanCount;
+    }
+
     public String lastMessage() {
         return lastMessage;
     }
@@ -150,6 +214,132 @@ public final class PathingManager {
         target = null;
         currentWaypointIndex = 0;
         ticksActive = 0;
+    }
+
+    private void syncWaypointToPlayer(ClientPlayerEntity player, List<BlockPos> waypoints) {
+        int furthestIndex = Math.min(waypoints.size() - 1, currentWaypointIndex + WAYPOINT_SYNC_LOOKAHEAD);
+        int bestIndex = currentWaypointIndex;
+        double bestDistance = Double.MAX_VALUE;
+
+        for (int index = currentWaypointIndex; index <= furthestIndex; index++) {
+            double distance = distanceSquaredToWaypoint(player, waypoints.get(index));
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                bestIndex = index;
+            }
+        }
+
+        if (bestIndex > currentWaypointIndex && bestDistance <= WAYPOINT_SYNC_DISTANCE_SQUARED) {
+            blocksTraversed += bestIndex - currentWaypointIndex;
+            currentWaypointIndex = bestIndex + 1;
+            movementController.resetStuckTracker(player);
+        }
+    }
+
+    private ReplanReason findReplanReason(MinecraftClient client, ClientPlayerEntity player, List<BlockPos> waypoints) {
+        if (isOffRoute(player, waypoints)) {
+            return ReplanReason.OFF_ROUTE;
+        }
+
+        if (hasBlockedUpcomingWaypoint(client, waypoints)) {
+            return ReplanReason.BLOCKED;
+        }
+
+        if (movementController.lowProgressTicks() >= STUCK_REPLAN_TICKS) {
+            return ReplanReason.STUCK;
+        }
+
+        return ReplanReason.NONE;
+    }
+
+    private boolean isOffRoute(ClientPlayerEntity player, List<BlockPos> waypoints) {
+        double nearestDistance = Double.MAX_VALUE;
+        for (int index = currentWaypointIndex; index < waypoints.size(); index++) {
+            nearestDistance = Math.min(nearestDistance, distanceSquaredToWaypoint(player, waypoints.get(index)));
+            if (nearestDistance <= OFF_ROUTE_DISTANCE_SQUARED) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private boolean hasBlockedUpcomingWaypoint(MinecraftClient client, List<BlockPos> waypoints) {
+        if (client.world == null) {
+            return false;
+        }
+
+        int furthestIndex = Math.min(waypoints.size() - 1, currentWaypointIndex + BLOCKED_CHECK_LOOKAHEAD);
+        for (int index = currentWaypointIndex; index <= furthestIndex; index++) {
+            if (!walkability.isWalkable(client.world, waypoints.get(index))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private boolean tryReplan(MinecraftClient client, ReplanReason reason) {
+        if (target == null || client.player == null || client.world == null) {
+            stop(client);
+            return false;
+        }
+
+        if (ticksActive - lastReplanTick < REPLAN_COOLDOWN_TICKS) {
+            return false;
+        }
+
+        if (replanCount >= MAX_REPLANS) {
+            fail(client, "Path failed: too many replans.");
+            return false;
+        }
+
+        state = PathingState.PLANNING;
+        movementController.release(client);
+
+        PathResult result = pathfinder.findPath(client.world, client.player.getBlockPos(), target.toBlockPos());
+        lastReplanTick = ticksActive;
+        replanCount++;
+
+        if (!result.success()) {
+            fail(client, "Replan failed: " + result.message());
+            return false;
+        }
+
+        activePlan = result.plan();
+        currentWaypointIndex = Math.min(1, activePlan.waypoints().size());
+        state = PathingState.FOLLOWING;
+        lastMessage = "Replanned path (" + reason.label + ").";
+        movementController.resetStuckTracker(client.player);
+        return true;
+    }
+
+    private void fail(MinecraftClient client, String message) {
+        movementController.release(client);
+        state = PathingState.FAILED;
+        activePlan = null;
+        currentWaypointIndex = 0;
+        lastMessage = message;
+    }
+
+    private double distanceSquaredToWaypoint(ClientPlayerEntity player, BlockPos waypoint) {
+        double dx = waypoint.getX() + 0.5D - player.getX();
+        double dy = waypoint.getY() - player.getY();
+        double dz = waypoint.getZ() + 0.5D - player.getZ();
+        return dx * dx + (dy * dy * 0.35D) + dz * dz;
+    }
+
+    private enum ReplanReason {
+        NONE("none"),
+        OFF_ROUTE("off route"),
+        BLOCKED("blocked"),
+        STUCK("stuck");
+
+        private final String label;
+
+        ReplanReason(String label) {
+            this.label = label;
+        }
     }
 
     public enum MovementStepResult {

@@ -39,12 +39,13 @@ public final class PathCommand implements ClientCommand {
             ClientChat.info(pathingManager.lastMessage());
             ClientChat.info("State: " + pathingManager.state());
             ClientChat.info("Traversed: " + pathingManager.blocksTraversed() + " | Left: " + pathingManager.blocksLeft());
+            ClientChat.info("Replans: " + pathingManager.replanCount());
             return;
         }
 
         if (args.size() != 3) {
             ClientChat.error("Usage: ?path <x> <y> <z>");
-            ClientChat.error("Extras: ?path stop, ?path status");
+            ClientChat.error("Extras: ?path stop, ?path status, ?cancel, ?resume");
             return;
         }
 

@@ -96,6 +96,10 @@ public final class PathMovementController {
         lowProgressTicks = 0;
     }
 
+    public int lowProgressTicks() {
+        return lowProgressTicks;
+    }
+
     private boolean shouldJump(ClientPlayerEntity player, double targetY) {
         return player.isOnGround() && targetY > player.getY() + 0.35D;
     }

@@ -39,4 +39,6 @@ Use the Gradle wrapper once generated:
 ?path <x> <y> <z>
 ?path status
 ?path stop
+?cancel
+?resume
 ```

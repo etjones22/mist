@@ -12,7 +12,7 @@ public final class PathingHud implements HudElement {
     private static final int PANEL_X = 8;
     private static final int PANEL_Y = 8;
     private static final int PANEL_WIDTH = 154;
-    private static final int PANEL_HEIGHT = 74;
+    private static final int PANEL_HEIGHT = 84;
 
     private final PathingManager pathingManager;
 
@@ -46,6 +46,8 @@ public final class PathingHud implements HudElement {
         context.drawTextWithShadow(client.textRenderer, "Traversed: " + pathingManager.blocksTraversed(), textX, y, 0xFFEAF4FF);
         y += 10;
         context.drawTextWithShadow(client.textRenderer, "Left: " + pathingManager.blocksLeft() + " / " + pathingManager.totalBlocks(), textX, y, 0xFFEAF4FF);
+        y += 10;
+        context.drawTextWithShadow(client.textRenderer, "Replans: " + pathingManager.replanCount(), textX, y, 0xFFEAF4FF);
         y += 10;
         context.drawTextWithShadow(client.textRenderer, "Time: " + formatSeconds(pathingManager.ticksActive() / 20.0D), textX, y, 0xFF9BB4C8);
     }
