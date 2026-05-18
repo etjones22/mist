@@ -6,6 +6,7 @@ import com.mist.client.pathing.finder.PathPlan;
 import com.mist.client.pathing.finder.PathResult;
 import com.mist.client.pathing.finder.Walkability;
 import com.mist.client.pathing.movement.PathMovementController;
+import com.mist.client.util.chat.ClientChat;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.util.math.BlockPos;
@@ -19,6 +20,7 @@ public final class PathingManager {
     private static final double OFF_ROUTE_DISTANCE_SQUARED = 5.5D * 5.5D;
     private static final int BLOCKED_CHECK_LOOKAHEAD = 3;
     private static final int STUCK_REPLAN_TICKS = 90;
+    private static final int SAME_BLOCK_FAILSAFE_TICKS = 100;
     private static final int REPLAN_COOLDOWN_TICKS = 35;
     private static final int MAX_REPLANS = 12;
 
@@ -34,6 +36,8 @@ public final class PathingManager {
     private int ticksActive;
     private int replanCount;
     private int lastReplanTick = -REPLAN_COOLDOWN_TICKS;
+    private BlockPos lastPlayerBlock;
+    private int sameBlockTicks;
     private String lastMessage = "Idle";
 
     public PathingState state() {
@@ -60,6 +64,7 @@ public final class PathingManager {
         this.ticksActive = 0;
         this.replanCount = 0;
         this.lastReplanTick = -REPLAN_COOLDOWN_TICKS;
+        resetSameBlockFailsafe(client.player);
         this.state = PathingState.FOLLOWING;
         this.lastMessage = "Following path to " + target.asShortString();
         movementController.reset();
@@ -79,6 +84,10 @@ public final class PathingManager {
 
         ticksActive++;
         ClientPlayerEntity player = client.player;
+        if (updateSameBlockFailsafe(client, player)) {
+            return;
+        }
+
         List<BlockPos> waypoints = activePlan.waypoints();
         if (currentWaypointIndex >= waypoints.size()) {
             complete(client);
@@ -101,6 +110,7 @@ public final class PathingManager {
             currentWaypointIndex++;
             blocksTraversed++;
             movementController.resetStuckTracker(player);
+            resetSameBlockFailsafe(player);
             if (currentWaypointIndex >= waypoints.size()) {
                 complete(client);
                 return;
@@ -118,6 +128,7 @@ public final class PathingManager {
         ticksActive = 0;
         replanCount = 0;
         lastReplanTick = -REPLAN_COOLDOWN_TICKS;
+        resetSameBlockFailsafe(null);
         lastMessage = "Stopped";
     }
 
@@ -128,6 +139,7 @@ public final class PathingManager {
         blocksTraversed = 0;
         ticksActive = 0;
         lastReplanTick = -REPLAN_COOLDOWN_TICKS;
+        resetSameBlockFailsafe(null);
 
         if (target == null) {
             state = PathingState.IDLE;
@@ -209,6 +221,7 @@ public final class PathingManager {
         target = null;
         currentWaypointIndex = 0;
         ticksActive = 0;
+        resetSameBlockFailsafe(null);
     }
 
     private void syncWaypointToPlayer(ClientPlayerEntity player, List<BlockPos> waypoints) {
@@ -228,7 +241,32 @@ public final class PathingManager {
             blocksTraversed += bestIndex - currentWaypointIndex;
             currentWaypointIndex = bestIndex + 1;
             movementController.resetStuckTracker(player);
+            resetSameBlockFailsafe(player);
         }
+    }
+
+    private boolean updateSameBlockFailsafe(MinecraftClient client, ClientPlayerEntity player) {
+        BlockPos currentBlock = player.getBlockPos();
+        if (!currentBlock.equals(lastPlayerBlock)) {
+            lastPlayerBlock = currentBlock;
+            sameBlockTicks = 0;
+            return false;
+        }
+
+        sameBlockTicks++;
+        if (sameBlockTicks < SAME_BLOCK_FAILSAFE_TICKS) {
+            return false;
+        }
+
+        ClientChat.info("Failsafe activated trying to repath...");
+        sameBlockTicks = 0;
+        tryReplan(client, ReplanReason.FAILSAFE, true);
+        return true;
+    }
+
+    private void resetSameBlockFailsafe(ClientPlayerEntity player) {
+        lastPlayerBlock = player == null ? null : player.getBlockPos();
+        sameBlockTicks = 0;
     }
 
     private ReplanReason findReplanReason(MinecraftClient client, ClientPlayerEntity player, List<BlockPos> waypoints) {
@@ -275,12 +313,16 @@ public final class PathingManager {
     }
 
     private boolean tryReplan(MinecraftClient client, ReplanReason reason) {
+        return tryReplan(client, reason, false);
+    }
+
+    private boolean tryReplan(MinecraftClient client, ReplanReason reason, boolean force) {
         if (target == null || client.player == null || client.world == null) {
             stop(client);
             return false;
         }
 
-        if (ticksActive - lastReplanTick < REPLAN_COOLDOWN_TICKS) {
+        if (!force && ticksActive - lastReplanTick < REPLAN_COOLDOWN_TICKS) {
             return false;
         }
 
@@ -314,6 +356,7 @@ public final class PathingManager {
         state = PathingState.FAILED;
         activePlan = null;
         currentWaypointIndex = 0;
+        resetSameBlockFailsafe(null);
         lastMessage = message;
     }
 
@@ -328,7 +371,8 @@ public final class PathingManager {
         NONE("none"),
         OFF_ROUTE("off route"),
         BLOCKED("blocked"),
-        STUCK("stuck");
+        STUCK("stuck"),
+        FAILSAFE("failsafe");
 
         private final String label;
 

@@ -6,6 +6,8 @@ import net.minecraft.text.MutableText;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 
+import java.util.Locale;
+
 public final class ClientChat {
     private ClientChat() {
     }
@@ -26,7 +28,7 @@ public final class ClientChat {
 
         MutableText prefix = Text.literal("[")
                 .formatted(Formatting.DARK_GRAY)
-                .append(Text.literal(MistMetadata.MOD_NAME).formatted(accent))
+                .append(Text.literal(MistMetadata.MOD_NAME.toUpperCase(Locale.ROOT)).formatted(accent))
                 .append(Text.literal("] ").formatted(Formatting.DARK_GRAY));
 
         client.player.sendMessage(prefix.append(Text.literal(message).formatted(Formatting.WHITE)), false);
