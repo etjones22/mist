@@ -44,7 +44,7 @@ public final class MistClientMod implements ClientModInitializer {
     }
 
     private void registerCommands() {
-        commandRegistry.register(new TestCommand());
+        commandRegistry.register(new TestCommand(pathingManager));
         commandRegistry.register(new PathCommand(pathingManager));
         commandRegistry.register(new CancelCommand(pathingManager));
         commandRegistry.register(new ResumeCommand(pathingManager));
