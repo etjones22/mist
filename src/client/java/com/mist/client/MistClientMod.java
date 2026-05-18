@@ -8,6 +8,7 @@ import com.mist.client.command.impl.PathCommand;
 import com.mist.client.command.impl.ResumeCommand;
 import com.mist.client.command.impl.TestCommand;
 import com.mist.client.pathing.PathingManager;
+import com.mist.client.pathing.visual.PathRenderBridge;
 import com.mist.client.ui.PathingHud;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.api.ClientModInitializer;
@@ -26,6 +27,7 @@ public final class MistClientMod implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        PathRenderBridge.register(pathingManager);
         registerCommands();
         ClientSendMessageEvents.ALLOW_CHAT.register(commandDispatcher::allowChatMessage);
         ClientTickEvents.START_CLIENT_TICK.register(pathingManager::tick);

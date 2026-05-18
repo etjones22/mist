@@ -6,7 +6,6 @@ import com.mist.client.pathing.finder.PathPlan;
 import com.mist.client.pathing.finder.PathResult;
 import com.mist.client.pathing.finder.Walkability;
 import com.mist.client.pathing.movement.PathMovementController;
-import com.mist.client.pathing.visual.PathParticleRenderer;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.util.math.BlockPos;
@@ -26,7 +25,6 @@ public final class PathingManager {
     private final AStarPathfinder pathfinder = new AStarPathfinder();
     private final Walkability walkability = new Walkability();
     private final PathMovementController movementController = new PathMovementController();
-    private final PathParticleRenderer particleRenderer = new PathParticleRenderer();
 
     private PathingState state = PathingState.IDLE;
     private PathPlan activePlan;
@@ -95,7 +93,6 @@ public final class PathingManager {
 
         ReplanReason replanReason = findReplanReason(client, player, waypoints);
         if (replanReason != ReplanReason.NONE && tryReplan(client, replanReason)) {
-            particleRenderer.render(client.world, activePlan.waypoints(), currentWaypointIndex, ticksActive);
             return;
         }
 
@@ -109,8 +106,6 @@ public final class PathingManager {
                 return;
             }
         }
-
-        particleRenderer.render(client.world, waypoints, currentWaypointIndex, ticksActive);
     }
 
     public void stop(MinecraftClient client) {
